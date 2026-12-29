@@ -38,21 +38,50 @@ export class FieldSimulation {
     return new FieldSimulation(asset, fuel, withRobot, withHubs);
   }
 
+  private readonly rails: RAPIER.Collider[] = [];
+
+  // Use the field frame so rotating the robot cannot turn a straight
+  // withdrawal into a wall-slide command. Leave passive contacts alone.
+  private updateRailGrip() {
+    const chassis = this.robot;
+    if (!chassis) return;
+    const { forward, strafe, brake } = chassis.input;
+    const { heading } = chassis.telemetry;
+    const c = Math.cos(heading), s = Math.sin(heading);
+    const x = forward * c + strafe * s, z = strafe * c - forward * s;
+    const sliding = !brake && Math.min(Math.abs(x), Math.abs(z)) > .05;
+    for (const rail of this.rails) rail.setFriction(sliding ? .01 : .05);
+  }
+
   private constructor(asset: CollisionAsset, fuel: Vec3[], withRobot: boolean, withHubs: boolean) {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = STEP;
     this.world.numSolverIterations = 4;
+    const addField = (element: string, desc: RAPIER.ColliderDesc) => {
+      const add = (groups: number) => {
+        const collider = this.world.createCollider(desc.setCollisionGroups(groups));
+        this.colliderElements.set(collider.handle, element);
+        return collider;
+      };
+      if (element === 'wall' || element.startsWith('perimeter-')) {
+        // Only robot contacts need the low-drag rail. The two masks are
+        // disjoint so loose fuel and probes still see the original material.
+        add(CollisionGroups.fieldExceptChassis);
+        desc.setFriction(.05);
+        this.rails.push(add(CollisionGroups.wallChassis));
+      } else {
+        add(element.startsWith('bump-') ? CollisionGroups.fieldExceptChassis : CollisionGroups.field);
+      }
+    };
     for (const box of asset.boxes) {
-      const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(...box.halfExtents)
-        .setTranslation(...box.center).setFriction(0.65).setRestitution(0.15).setCollisionGroups(CollisionGroups.field));
-      this.colliderElements.set(collider.handle, box.element);
+      addField(box.element, RAPIER.ColliderDesc.cuboid(...box.halfExtents)
+        .setTranslation(...box.center).setFriction(0.65).setRestitution(0.15));
     }
     for (const mesh of asset.meshes) {
       // Smooth internal triangle seams so solid frame contacts do not catch on them.
-      const collider = this.world.createCollider(RAPIER.ColliderDesc.trimesh(
+      addField(mesh.element, RAPIER.ColliderDesc.trimesh(
         new Float32Array(mesh.vertices), new Uint32Array(mesh.indices), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES,
-      ).setFriction(0.55).setRestitution(0.18).setCollisionGroups(mesh.element.startsWith('bump-') ? CollisionGroups.bump : CollisionGroups.field));
-      this.colliderElements.set(collider.handle, mesh.element);
+      ).setFriction(0.55).setRestitution(0.18));
     }
     // Publish the static field to scene queries before the first actuator tick.
     // No dynamic bodies or fuel exist yet, so this advances no gameplay state.
@@ -104,6 +133,7 @@ export class FieldSimulation {
       this.robotController?.preStep(STEP);
       this.robotController?.contacts.displaceFuel();
       this.hubs.beforeStep();
+      this.updateRailGrip();
       this.world.step();
       // Contacts and cargo impulses must never turn physical pitch/roll drift
       // into vertical fuel displacement or next-frame suspension forces.

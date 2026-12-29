@@ -62,7 +62,15 @@ Eight or fewer balls allow full intake compression. Required extension increases
 
 ## Forgiving contacts
 
-Pitch and roll are locked; yaw and vertical suspension remain physical. The simulation also projects physical rotation and angular velocity onto yaw before suspension queries and after each world step. Rotation locks alone allowed small off-axis errors to accumulate during loaded driving until the mechanism colliders supported the robot above the floor. This correction preserves linear velocity, height and yaw; it is not a height clamp or automatic respawn.
+Issue #57: keep frame and covered-cargo friction at .05 for straight
+withdrawals and obstacle contacts. A separate perimeter contact surface uses
+.01 when both field-relative drive components exceed .05 in magnitude and
+the driver is not braking. This reduces drag during a diagonal wall slide.
+The original wall remains in place for fuel and probes. The robot and the
+loose fuel use disjoint collision masks so each contact is solved once.
+The minimum combine rule, bellypan material and tire grip are unchanged.
+
+Pitch and roll are locked. Yaw and vertical suspension remain physical. The simulation also projects physical rotation and angular velocity onto yaw before suspension queries and after each world step. Rotation locks alone allowed small off-axis errors to accumulate during loaded driving until the mechanism colliders supported the robot above the floor. This correction preserves linear velocity, height and yaw; it is not a height clamp or automatic respawn.
 
 Bump triangles provide a level, damped support platform sampled over the robot footprint. The complete robot leans with the bump while its modules remain rigidly mounted at the prepared CAD positions. This avoids bellypan/intake beaching while preserving the bump's height change. The remaining field geometry still blocks the chassis normally.
 
